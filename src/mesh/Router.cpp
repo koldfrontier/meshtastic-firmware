@@ -3,6 +3,9 @@
 #include "modules/KRouteModule.h"
 #endif
 #include "AdminKeys.h"
+#if !MESHTASTIC_EXCLUDE_KROUTE
+#include "mesh/koldnet/KRoute.h"
+#endif
 #include "Channels.h"
 #include "CryptoEngine.h"
 #include "MeshRadio.h"
@@ -1265,7 +1268,7 @@ bool wouldEncryptWithPKC(const meshtastic_MeshPacket *p, ChannelIndex chIndex, b
            p->decoded.portnum != meshtastic_PortNum_ROUTING_APP && p->decoded.portnum != meshtastic_PortNum_POSITION_APP &&
 #if !MESHTASTIC_EXCLUDE_KROUTE
            // koldnet SPEC-0002 D4: forced routes travel on the channel key, so relays can read the route
-           p->decoded.portnum != (meshtastic_PortNum)257 &&
+           p->decoded.portnum != (meshtastic_PortNum)kroute::PORT &&
 #endif
            // We allow Key Verification messages to be sent without a known destination key, since the point of those messages is
            // to exchange keys. The first exchange (no usable key yet) falls through to channel encryption; the follow-on packet

@@ -243,6 +243,7 @@ class MeshService
     /// Transparent mode: queue a client frame on the radio verbatim and report the result to the client.
     void handleTransparentToRadio(const meshtastic_MeshPacket &p);
     friend class RoutingModule;
+    friend class KRouteModule; // koldnet SPEC-0002: delivers the unwrapped inner message to API clients
 #ifdef PIO_UNIT_TESTING
     friend class MeshServicePhoneDeliveryTest;
 #endif

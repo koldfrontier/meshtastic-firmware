@@ -1,4 +1,7 @@
 #include "Router.h"
+#if KOLDNET_TEST_LINKS && !MESHTASTIC_EXCLUDE_KROUTE
+#include "modules/KRouteModule.h"
+#endif
 #include "AdminKeys.h"
 #include "Channels.h"
 #include "CryptoEngine.h"
@@ -1260,6 +1263,10 @@ bool wouldEncryptWithPKC(const meshtastic_MeshPacket *p, ChannelIndex chIndex, b
            // Some portnums either make no sense to send with PKC
            p->decoded.portnum != meshtastic_PortNum_TRACEROUTE_APP && p->decoded.portnum != meshtastic_PortNum_NODEINFO_APP &&
            p->decoded.portnum != meshtastic_PortNum_ROUTING_APP && p->decoded.portnum != meshtastic_PortNum_POSITION_APP &&
+#if !MESHTASTIC_EXCLUDE_KROUTE
+           // koldnet SPEC-0002 D4: forced routes travel on the channel key, so relays can read the route
+           p->decoded.portnum != (meshtastic_PortNum)257 &&
+#endif
            // We allow Key Verification messages to be sent without a known destination key, since the point of those messages is
            // to exchange keys. The first exchange (no usable key yet) falls through to channel encryption; the follow-on packet
            // uses the pending key resolved into haveDestKey/destKey above.
@@ -1834,6 +1841,15 @@ void Router::perhapsHandleReceived(meshtastic_MeshPacket *p)
 #endif
 
     // assert(radioConfig.has_preferences);
+#if KOLDNET_TEST_LINKS && !MESHTASTIC_EXCLUDE_KROUTE
+    // koldnet test builds only (SPEC-0002 D7): a logical topology on a bench where every node hears every other.
+    if (p->transport_mechanism == meshtastic_MeshPacket_TransportMechanism_TRANSPORT_LORA && krouteTestLinks.drops(p->relay_node)) {
+        clearRoutingAuthCache();
+        LOG_DEBUG("koldnet TEST_LINKS: drop 0x%08x from 0x%x relayed by 0x%02x", p->id, p->from, p->relay_node);
+        packetPool.release(p);
+        return;
+    }
+#endif
     if (is_in_repeated(config.lora.ignore_incoming, p->from)) {
         clearRoutingAuthCache();
         LOG_DEBUG("Ignore msg, 0x%08x in ignore list", p->from);

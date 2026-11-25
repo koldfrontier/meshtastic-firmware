@@ -244,6 +244,7 @@ class MeshService
     void handleTransparentToRadio(const meshtastic_MeshPacket &p);
     friend class RoutingModule;
     friend class KRouteModule; // koldnet SPEC-0002: delivers the unwrapped inner message to API clients
+    friend class KotaModule;   // koldnet SPEC-0003 #ota-local: STATUS and BLOCK replies to the local clients
 #ifdef PIO_UNIT_TESTING
     friend class MeshServicePhoneDeliveryTest;
 #endif

@@ -308,7 +308,9 @@ class SelfSource : public ImageSource
     uint32_t listLen = 0, listGot = 0;
 };
 
-/** U_LIBENT: [i][count][err][board u16][release u32][raw size u32][flags][env len][env][ver len][ver][name len][name] */
+/** U_LIBENT: [i][count][err][board u16][release u32][raw size u32][flags][env len][env][ver len][ver][name len][name]
+ *  [key id u32]. The key id is the manifest's (first 4 bytes of SHA-256 of the signing public key, little-endian);
+ *  a build before release 9 ends at the name. */
 size_t encodeLibEntry(const Library &lib, size_t i, uint8_t *o, size_t max);
 /** U_NODE for table entry i. */
 size_t encodeNode(const Sender &s, size_t i, uint32_t nowMs, uint8_t *o, size_t max);

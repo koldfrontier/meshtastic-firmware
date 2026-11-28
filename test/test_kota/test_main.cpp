@@ -1077,7 +1077,10 @@ static void test_library_verifies_every_image_on_the_card()
     TEST_ASSERT_EQUAL_UINT8(U_LIBENT, o[0]);
     TEST_ASSERT_EQUAL_UINT8(4, o[2]);
     TEST_ASSERT_EQUAL_UINT8(5, o[6]); // release
-    TEST_ASSERT_EQUAL_UINT(15 + 1 + 9 + 1 + 14 + 1 + 12, n);
+    TEST_ASSERT_EQUAL_UINT(15 + 1 + 9 + 1 + 14 + 1 + 12 + 4, n);
+    uint32_t kid = o[n - 4] | (o[n - 3] << 8) | (o[n - 2] << 16) | ((uint32_t)o[n - 1] << 24);
+    TEST_ASSERT_EQUAL_UINT32(keyId(PUB), kid); // the signing key travels with the entry
+    TEST_ASSERT_EQUAL_UINT(0, encodeLibEntry(lib, 0, o, n - 1));
 
     // The library entry is what the sender sends.
     LibSource ls(card, lib.entry(0));

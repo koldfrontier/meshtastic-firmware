@@ -751,7 +751,7 @@ size_t encodeLibEntry(const Library &lib, size_t i, uint8_t *o, size_t max)
         return 0;
     const LibEntry &x = lib.entry(i);
     size_t el = strlen(x.m.env), vl = strlen(x.m.version), nl = strlen(x.name);
-    size_t need = 15 + 1 + el + 1 + vl + 1 + nl;
+    size_t need = 15 + 1 + el + 1 + vl + 1 + nl + 4;
     if (max < need)
         return 0;
     o[0] = U_LIBENT;
@@ -771,7 +771,9 @@ size_t encodeLibEntry(const Library &lib, size_t i, uint8_t *o, size_t max)
     k += vl;
     o[k++] = (uint8_t)nl;
     memcpy(o + k, x.name, nl);
-    return k + nl;
+    k += nl;
+    wr32(o + k, x.m.keyId); // koldnet: which key signed it (0 when no manifest was read)
+    return k + 4;
 }
 
 size_t encodeNode(const Sender &s, size_t i, uint32_t nowMs, uint8_t *o, size_t max)

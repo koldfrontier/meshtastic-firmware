@@ -44,6 +44,7 @@
 #include "modules/TrafficManagementModule.h"
 #endif
 #include "xmodem.h"
+#include "mesh/koldnet/KMgmt.h"
 #include <ErriezCRC32.h>
 #include <algorithm>
 #include <pb_decode.h>
@@ -3589,6 +3590,8 @@ bool NodeDB::saveToDiskNoRetry(int saveWhat)
         config.has_bluetooth = true;
         config.has_security = true;
 
+        // koldnet SPEC-0005 #power-fit: a value set in RAM through the overlay is never written; the saved one is.
+        kmgmt::SavedScope saved(kmgmt::configOverlay());
         success &= saveProto(configFileName, meshtastic_LocalConfig_size, &meshtastic_LocalConfig_msg, &config);
     }
 
@@ -5115,7 +5118,10 @@ bool NodeDB::backupPreferences(meshtastic_AdminMessage_BackupLocation location)
         backup.version = DEVICESTATE_CUR_VER;
         backup.timestamp = getValidTime(RTCQuality::RTCQualityDevice, false);
         backup.has_config = true;
-        backup.config = config;
+        {
+            kmgmt::SavedScope saved(kmgmt::configOverlay()); // koldnet SPEC-0005: back up the saved values
+            backup.config = config;
+        }
         backup.has_module_config = true;
         backup.module_config = moduleConfig;
         backup.has_channels = true;

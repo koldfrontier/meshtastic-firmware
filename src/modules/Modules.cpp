@@ -63,6 +63,9 @@
 #include "modules/KRouteModule.h"
 #include "modules/KotaModule.h"
 #endif
+#if !MESHTASTIC_EXCLUDE_KMGMT
+#include "modules/KMgmtModule.h"
+#endif
 #if !MESHTASTIC_EXCLUDE_TRACEROUTE
 #include "modules/TraceRouteModule.h"
 #endif
@@ -212,6 +215,9 @@ void setupModules()
 #endif
 #if !MESHTASTIC_EXCLUDE_KROUTE
     krouteModule = new KRouteModule(); // koldnet SPEC-0002
+#endif
+#if !MESHTASTIC_EXCLUDE_KMGMT
+    kmgmtModule = new KMgmtModule(); // koldnet SPEC-0005 port 334
 #endif
 #if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_KOTA
     kotaModule = new KotaModule(); // koldnet SPEC-0003 #ota-local

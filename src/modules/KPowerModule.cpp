@@ -19,16 +19,14 @@ constexpr uint8_t ACTION_DROP_RAM = 6;
 constexpr uint8_t SECTION_TXPOWER = 0x2E;
 
 // The gain between the chip and the antenna. A board with a gain curve (NUM_PA_POINTS) or a front-end module is
-// not handled in N3a: setting 6 answers RESULT 12 there.
-#if defined(NUM_PA_POINTS) || HAS_LORA_FEM
+// not handled in N3a: setting 6 answers RESULT 12 there. configuration.h always defines NUM_PA_POINTS (1 by
+// default), TX_GAIN_LORA (0) and HAS_LORA_FEM (0); a curve is more than one point.
+#if NUM_PA_POINTS > 1 || HAS_LORA_FEM
 constexpr bool GAIN_IS_CURVE = true;
 constexpr uint8_t PA_GAIN = 0;
-#elif defined(TX_GAIN_LORA)
-constexpr bool GAIN_IS_CURVE = false;
-constexpr uint8_t PA_GAIN = TX_GAIN_LORA;
 #else
 constexpr bool GAIN_IS_CURVE = false;
-constexpr uint8_t PA_GAIN = 0;
+constexpr uint8_t PA_GAIN = TX_GAIN_LORA;
 #endif
 
 kpower::Chip chipNow()

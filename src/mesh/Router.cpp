@@ -4,6 +4,7 @@
 #endif
 #if !MESHTASTIC_EXCLUDE_KROUTE
 #include "mesh/koldnet/KRoute.h"
+#include "mesh/koldnet/KMgmt.h"
 #endif
 #include "Channels.h"
 #include "CryptoEngine.h"
@@ -663,6 +664,10 @@ meshtastic_Routing_Error perhapsEncode(meshtastic_MeshPacket *p)
 #if !MESHTASTIC_EXCLUDE_KROUTE
             // koldnet SPEC-0002 D4: forced routes travel on the channel key, so relays can read the route
             && p->decoded.portnum != (meshtastic_PortNum)kroute::PORT
+#endif
+#if !MESHTASTIC_EXCLUDE_KMGMT
+            // koldnet SPEC-0005 #security: management replies go to the requester on the channel key
+            && p->decoded.portnum != (meshtastic_PortNum)kmgmt::PORT
 #endif
         ) {
             LOG_DEBUG("Use PKI!");

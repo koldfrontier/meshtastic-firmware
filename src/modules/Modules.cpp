@@ -65,6 +65,7 @@
 #endif
 #if !MESHTASTIC_EXCLUDE_KMGMT
 #include "modules/KMgmtModule.h"
+#include "modules/KPowerModule.h"
 #endif
 #if !MESHTASTIC_EXCLUDE_TRACEROUTE
 #include "modules/TraceRouteModule.h"
@@ -218,6 +219,7 @@ void setupModules()
 #endif
 #if !MESHTASTIC_EXCLUDE_KMGMT
     kmgmtModule = new KMgmtModule(); // koldnet SPEC-0005 port 334
+    kpowerModule = new KPowerModule(); // koldnet SPEC-0005 amendment 1 (N3a), registers with kmgmtModule
 #endif
 #if defined(ARCH_ESP32) && !MESHTASTIC_EXCLUDE_KOTA
     kotaModule = new KotaModule(); // koldnet SPEC-0003 #ota-local

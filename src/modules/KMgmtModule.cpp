@@ -49,7 +49,10 @@ ProcessMessage KMgmtModule::handleReceived(const meshtastic_MeshPacket &mp)
         LOG_DEBUG("koldnet KMGMT: type 0x%02x id %u from 0x%08x, no reply (malformed %u, ignored %u, limited %u)", h.type,
                   h.requestId, mp.from, dispatcher.counters.malformed, dispatcher.counters.ignored,
                   dispatcher.limiter.limited);
-        return ProcessMessage::STOP;
+        // Not ours to answer: a REPLY, RESULT, ANNOUNCE or EVENT for the client behind this node (the SPEC-0005 service
+        // asks through a node's API), or a request dropped here. CONTINUE lets RoutingModule hand it to the API;
+        // STOP hid every answer from that client (TASK-20261201-01).
+        return ProcessMessage::CONTINUE;
     }
 
     meshtastic_MeshPacket *p = allocDataPacket();

@@ -1272,8 +1272,9 @@ bool wouldEncryptWithPKC(const meshtastic_MeshPacket *p, ChannelIndex chIndex, b
            p->decoded.portnum != (meshtastic_PortNum)kroute::PORT &&
 #endif
 #if !MESHTASTIC_EXCLUDE_KMGMT
-           // koldnet SPEC-0005 #security: management replies go to the requester on the channel key
-           p->decoded.portnum != (meshtastic_PortNum)kmgmt::PORT &&
+           // koldnet SPEC-0005 #security: management replies go to the requester on the channel key; a write from a
+           // client behind this node asks for PKI (pki_encrypted set by the API), and keeps it (TASK-20261201-01)
+           (p->decoded.portnum != (meshtastic_PortNum)kmgmt::PORT || p->pki_encrypted) &&
 #endif
            // We allow Key Verification messages to be sent without a known destination key, since the point of those messages is
            // to exchange keys. The first exchange (no usable key yet) falls through to channel encryption; the follow-on packet

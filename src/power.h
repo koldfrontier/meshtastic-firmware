@@ -91,6 +91,9 @@ class Power : public concurrency::OSThread
 
     void powerCommandsCheck();
     void readPowerStatus();
+    /// koldnet TASK-20261202-01: the pack in mV without the stock start-up floor (-1: no sensor), for the low-battery
+    /// wake check before the radio starts; extPower from the sensor's own test.
+    int32_t koldnetRawBattMv(bool *extPower);
     virtual bool setup();
     virtual int32_t runOnce() override;
     void setStatusHandler(meshtastic::PowerStatus *handler) { statusHandler = handler; }

@@ -237,8 +237,14 @@ class RadioInterface
     // Whether we use the default frequency slot given our LoRa config (region and modem preset)
     static bool uses_default_frequency_slot;
 
+    /// koldnet: the chip's output setting after the region limit, PA gain and chip clamp, and the RadioLib status of the
+    /// last setOutputPower() in reconfigure() (0 when none ran yet). Read by KPowerModule for its applied reply.
+    int8_t getChipPower() const { return power; }
+    int16_t getLastPowerErr() const { return lastPowerErr; }
+
   protected:
     int8_t power = 17; // Set by applyModemConfig()
+    int16_t lastPowerErr = 0;
 
     float savedFreq;
     uint32_t savedChannelNum;

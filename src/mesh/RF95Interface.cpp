@@ -240,14 +240,19 @@ bool RF95Interface::reconfigure()
     if (err != RADIOLIB_ERR_NONE)
         RECORD_CRITICALERROR(meshtastic_CriticalErrorCode_INVALID_RADIO_SETTING);
 
+#if defined(RADIOMASTER_900_BANDIT_NANO) || defined(RADIOMASTER_900_BANDIT)
     if (power > RF95_MAX_POWER) // This chip has lower power limits than some
         power = RF95_MAX_POWER;
+#else
+    limitPower(RF95_MAX_POWER); // koldnet TASK-20261130-08: same gain and limits as init()
+#endif
 
 #ifdef USE_RF95_RFO
     err = lora->setOutputPower(power, true);
 #else
     err = lora->setOutputPower(power);
 #endif
+    lastPowerErr = err;
     if (err != RADIOLIB_ERR_NONE)
         RECORD_CRITICALERROR(meshtastic_CriticalErrorCode_INVALID_RADIO_SETTING);
 

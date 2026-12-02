@@ -245,10 +245,14 @@ template <typename T> bool SX126xInterface<T>::reconfigure()
     if (err != RADIOLIB_ERR_NONE)
         RECORD_CRITICALERROR(meshtastic_CriticalErrorCode_INVALID_RADIO_SETTING);
 
-    if (power > SX126X_MAX_POWER) // This chip has lower power limits than some
-        power = SX126X_MAX_POWER;
+    // koldnet TASK-20261130-08: a live change goes through the same region limit, PA gain and chip clamp as init();
+    // applyModemConfig() left the antenna-referred value in power. Upstream's LR20x0 reconfigure() does the same.
+    limitPower(SX126X_MAX_POWER);
+    if (power < -9)
+        power = -9;
 
     err = lora.setOutputPower(power);
+    lastPowerErr = err;
     if (err != RADIOLIB_ERR_NONE)
         LOG_ERROR("SX126X setOutputPower %s%d", radioLibErr, err);
     assert(err == RADIOLIB_ERR_NONE);

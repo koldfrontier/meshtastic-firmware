@@ -666,8 +666,9 @@ meshtastic_Routing_Error perhapsEncode(meshtastic_MeshPacket *p)
             && p->decoded.portnum != (meshtastic_PortNum)kroute::PORT
 #endif
 #if !MESHTASTIC_EXCLUDE_KMGMT
-            // koldnet SPEC-0005 #security: management replies go to the requester on the channel key
-            && p->decoded.portnum != (meshtastic_PortNum)kmgmt::PORT
+            // koldnet SPEC-0005 #security: management replies go to the requester on the channel key; a write from a
+            // client behind this node asks for PKI (pki_encrypted set by the API), and keeps it (TASK-20261201-01)
+            && (p->decoded.portnum != (meshtastic_PortNum)kmgmt::PORT || p->pki_encrypted)
 #endif
         ) {
             LOG_DEBUG("Use PKI!");

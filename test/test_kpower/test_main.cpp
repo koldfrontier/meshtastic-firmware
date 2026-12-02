@@ -383,6 +383,78 @@ static void test_applied_tag()
     TEST_ASSERT_EQUAL_HEX8(0xFF, buf[5]);
 }
 
+// ---- fan (amendment 2, DRAFT) ----
+
+static void test_fan_decode_limits()
+{
+    FanRequest r;
+    const uint8_t ok[] = {FAN_AUTO, 1, 7, 30, 0};
+    TEST_ASSERT_EQUAL_UINT8(RES_OK, decodeFan(ok, 5, &r));
+    TEST_ASSERT_EQUAL_UINT8(FAN_AUTO, r.cfg.mode);
+    TEST_ASSERT_TRUE(r.persist);
+    TEST_ASSERT_EQUAL_INT8(7, r.cfg.thresholdDbm);
+    TEST_ASSERT_EQUAL_UINT16(30, r.cfg.holdS);
+    const uint8_t badMode[] = {3, 0, 7, 30, 0};
+    TEST_ASSERT_EQUAL_UINT8(RES_BAD_VALUE, decodeFan(badMode, 5, &r));
+    const uint8_t badLen[] = {FAN_OFF, 0, 7, 30};
+    TEST_ASSERT_EQUAL_UINT8(RES_BAD_VALUE, decodeFan(badLen, 4, &r));
+    const uint8_t longHold[] = {FAN_AUTO, 0, 7, 0x11, 0x0E}; // 3601 s
+    TEST_ASSERT_EQUAL_UINT8(RES_BAD_VALUE, decodeFan(longHold, 5, &r));
+    const uint8_t onSaved[] = {FAN_ON, 1, 7, 30, 0}; // "on" has no stock flag to live in
+    TEST_ASSERT_EQUAL_UINT8(RES_UNSUPPORTED, decodeFan(onSaved, 5, &r));
+}
+
+static void test_fan_off_and_on_ignore_the_radio()
+{
+    FanPolicy f;
+    FanConfig c;
+    c.mode = FAN_OFF;
+    f.configure(c);
+    TEST_ASSERT_FALSE(f.tick(0, true, 30, false));
+    c.mode = FAN_ON;
+    f.configure(c);
+    TEST_ASSERT_TRUE(f.tick(1000, false, 0, false));
+}
+
+static void test_fan_auto_runs_for_a_hot_tx_then_holds()
+{
+    FanPolicy f;
+    FanConfig c; // auto, 20 dBm, 30 s
+    f.configure(c);
+    TEST_ASSERT_FALSE(f.tick(0, false, 20, false));  // idle
+    TEST_ASSERT_FALSE(f.tick(100, true, 7, false));  // a TX below the threshold
+    TEST_ASSERT_TRUE(f.tick(200, true, 20, false));  // at the threshold
+    TEST_ASSERT_TRUE(f.tick(1200, false, 20, false)); // after it, inside the hold
+    TEST_ASSERT_TRUE(f.tick(30100, false, 20, false));
+    TEST_ASSERT_FALSE(f.tick(30300, false, 20, false)); // hold over: 30 s after it was last seen on the air (200 ms)
+}
+
+static void test_fan_auto_is_off_in_light_sleep()
+{
+    FanPolicy f;
+    FanConfig c;
+    c.thresholdDbm = 5;
+    f.configure(c);
+    TEST_ASSERT_TRUE(f.tick(0, true, 7, false));
+    TEST_ASSERT_FALSE(f.tick(1000, false, 7, true)); // sleeping inside the hold
+    TEST_ASSERT_TRUE(f.tick(2000, false, 7, false)); // awake again, hold not over
+}
+
+static void test_fan_section_bytes()
+{
+    uint8_t buf[16];
+    kmgmt::Writer w(buf, sizeof(buf));
+    FanConfig c;
+    c.thresholdDbm = -1;
+    c.holdS = 0x0102;
+    TEST_ASSERT_TRUE(w.open(0x30));
+    TEST_ASSERT_TRUE(encodeFanSection(w, c, true, FAN_OFF));
+    TEST_ASSERT_TRUE(w.close());
+    const uint8_t want[] = {0x30, 6, FAN_AUTO, 1, 0xFF, 0x02, 0x01, FAN_OFF};
+    TEST_ASSERT_EQUAL_UINT32(8, w.size());
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(want, buf, 8);
+}
+
 void setup()
 {
     initializeTestEnvironment();
@@ -391,6 +463,11 @@ void setup()
     RUN_TEST(test_the_ceiling_refuses_by_policy);
     RUN_TEST(test_the_region_limit_is_a_bad_value);
     RUN_TEST(test_pa_gain_moves_the_chip_value_and_its_range);
+    RUN_TEST(test_fan_decode_limits);
+    RUN_TEST(test_fan_off_and_on_ignore_the_radio);
+    RUN_TEST(test_fan_auto_runs_for_a_hot_tx_then_holds);
+    RUN_TEST(test_fan_auto_is_off_in_light_sleep);
+    RUN_TEST(test_fan_section_bytes);
     RUN_TEST(test_an_unknown_chip_refuses_everything);
     RUN_TEST(test_decode_tx_and_ceiling);
     RUN_TEST(test_decode_policy_limits_and_refusals);

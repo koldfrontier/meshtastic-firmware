@@ -185,4 +185,42 @@ struct PowerStatus {
 /** Section 0x2F value (27 bytes). */
 bool encodePowerSection(Writer &w, const PowerStatus &s);
 
+// ---- fan (SPEC-0005 amendment 2, DRAFT) ----
+
+enum FanMode : uint8_t { FAN_OFF = 0, FAN_ON = 1, FAN_AUTO = 2 };
+
+struct FanConfig {
+    FanMode mode = FAN_AUTO;
+    int8_t thresholdDbm = 20; // auto: a transmission at or above this (antenna dBm) runs the fan
+    uint16_t holdS = 30;      // auto: the fan keeps running this long after such a transmission
+};
+
+/** Setting 9 value: mode u8, persist u8, threshold i8, hold_s u16 (5 bytes). Only the mode persists, as the stock
+ * lora.pa_fan_disabled (off = true, auto = false); "on" cannot be saved (RESULT 12). hold_s at most 3600. */
+struct FanRequest {
+    FanConfig cfg;
+    bool persist = false;
+};
+uint8_t decodeFan(const uint8_t *v, uint8_t n, FanRequest *out);
+
+/** The fan's state from the mode, the radio and the clock. Auto: off in light sleep, on while a transmission at or
+ * above the threshold is on the air, then for holdS after the last one. */
+class FanPolicy
+{
+  public:
+    void configure(const FanConfig &c) { cfg = c; }
+    const FanConfig &config() const { return cfg; }
+    bool tick(uint32_t nowMs, bool sending, int8_t txDbm, bool sleeping);
+    bool isOn() const { return on; }
+
+  private:
+    FanConfig cfg;
+    bool on = false;
+    bool hadTx = false;
+    uint32_t lastTxMs = 0;
+};
+
+/** Section 0x30 value (6 bytes): mode u8, on u8, threshold i8, hold_s u16, saved_mode u8 (0 off, 2 auto). */
+bool encodeFanSection(Writer &w, const FanConfig &c, bool on, FanMode saved);
+
 } // namespace kpower

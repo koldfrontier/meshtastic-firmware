@@ -420,6 +420,7 @@ template <typename T> int16_t LR11x0Interface<T>::programModemParams()
     }
 
     err = applyOutputPower();
+    lastPowerErr = err; // koldnet TASK-20261130-08
     if (err != RADIOLIB_ERR_NONE) {
         LOG_ERROR("LR11x0 setOutputPower(%d) %s%d", power, radioLibErr, err);
         return err;

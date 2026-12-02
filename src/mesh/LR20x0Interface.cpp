@@ -347,6 +347,7 @@ template <typename T> bool LR20x0Interface<T>::reconfigure()
 
         selectLfPaTable(freq);
         err = lora.setOutputPower(power);
+        lastPowerErr = err; // koldnet TASK-20261130-08
         if (err != RADIOLIB_ERR_NONE) {
             LOG_ERROR("LR20x0 setOutputPower %d dBm @ %.3f MHz %s%d", power, freq, radioLibErr, err);
             RECORD_CRITICALERROR(meshtastic_CriticalErrorCode_INVALID_RADIO_SETTING);

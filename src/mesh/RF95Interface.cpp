@@ -284,6 +284,7 @@ int16_t RF95Interface::programModemParams()
 #else
     err = lora->setOutputPower(power);
 #endif
+    lastPowerErr = err; // koldnet TASK-20261130-08
     if (err != RADIOLIB_ERR_NONE) {
         LOG_ERROR("RF95 setOutputPower(%d) %s%d", power, radioLibErr, err);
         return err;

@@ -318,8 +318,14 @@ class RadioInterface
     static const RegionInfo *regionSwapForPreset(meshtastic_Config_LoRaConfig_RegionCode currentRegion,
                                                  meshtastic_Config_LoRaConfig_ModemPreset preset);
 
+    /// koldnet: the chip's output setting after the region limit, PA gain and chip clamp, and the RadioLib status of the
+    /// last setOutputPower() in programModemParams() (0 when none ran yet). Read by KPowerModule for its applied reply.
+    int8_t getChipPower() const { return power; }
+    int16_t getLastPowerErr() const { return lastPowerErr; }
+
   protected:
     int8_t power = 17; // Set by applyModemConfig()
+    int16_t lastPowerErr = 0; // koldnet: see getLastPowerErr()
 
     float savedFreq;
     uint32_t savedChannelNum;

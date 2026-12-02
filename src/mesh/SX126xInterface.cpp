@@ -319,6 +319,7 @@ int16_t SX126xInterface::programModemParams()
 #else
     err = lora.setOutputPower(power);
 #endif
+    lastPowerErr = err; // koldnet TASK-20261130-08
     if (err != RADIOLIB_ERR_NONE) {
         // Don't abort: this power is operator config (tx_power/SX126X_MAX_POWER); a value above the
         // driver's max would crash the daemon before reloadConfig() persists. Flag it and keep prior power.

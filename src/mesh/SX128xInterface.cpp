@@ -187,6 +187,7 @@ template <typename T> int16_t SX128xInterface<T>::programModemParams()
     limitPower(SX128X_MAX_POWER);
 
     err = lora.setOutputPower(power);
+    lastPowerErr = err; // koldnet TASK-20261130-08
     if (err != RADIOLIB_ERR_NONE) {
         LOG_ERROR("SX128X setOutputPower(%d) %s%d", power, radioLibErr, err);
         return err;

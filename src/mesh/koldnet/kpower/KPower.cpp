@@ -260,4 +260,45 @@ bool encodePowerSection(Writer &w, const PowerStatus &s)
            w.put32(s.wakes);
 }
 
+uint8_t decodeFan(const uint8_t *v, uint8_t n, FanRequest *out)
+{
+    if (n != 5 || v[0] > FAN_AUTO || v[1] > 1)
+        return kmgmt::RES_BAD_VALUE;
+    uint16_t hold = (uint16_t)(v[3] | v[4] << 8);
+    if (hold > 3600)
+        return kmgmt::RES_BAD_VALUE;
+    if (v[1] == 1 && v[0] == FAN_ON)
+        return kmgmt::RES_UNSUPPORTED; // the stock flag holds off or auto only
+    out->cfg.mode = (FanMode)v[0];
+    out->persist = v[1] == 1;
+    out->cfg.thresholdDbm = (int8_t)v[2];
+    out->cfg.holdS = hold;
+    return kmgmt::RES_OK;
+}
+
+bool FanPolicy::tick(uint32_t nowMs, bool sending, int8_t txDbm, bool sleeping)
+{
+    switch (cfg.mode) {
+    case FAN_OFF:
+        on = false;
+        break;
+    case FAN_ON:
+        on = true;
+        break;
+    default:
+        if (sending && txDbm >= cfg.thresholdDbm) {
+            hadTx = true;
+            lastTxMs = nowMs;
+        }
+        on = !sleeping && hadTx && ((sending && txDbm >= cfg.thresholdDbm) || nowMs - lastTxMs < (uint32_t)cfg.holdS * 1000u);
+        break;
+    }
+    return on;
+}
+
+bool encodeFanSection(Writer &w, const FanConfig &c, bool on, FanMode saved)
+{
+    return w.put8(c.mode) && w.put8(on ? 1 : 0) && w.put8((uint8_t)c.thresholdDbm) && w.put16(c.holdS) && w.put8(saved);
+}
+
 } // namespace kpower

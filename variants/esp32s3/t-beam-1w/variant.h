@@ -13,6 +13,17 @@
 #define HAS_GPS 1
 #define GPS_BAUDRATE 9600
 
+// koldnet TASK-20261202-01: deep-sleep loads, held low through deep sleep (sleep.cpp). Sources: schematic
+// T-Beam_1W_V1.1 (LilyGo-LoRa-Series 5f537f1): IO40 drives the PA-rail buck U4 (TPS562208) EN through an NPN and is
+// the module's LDO_EN, pulled up to LoRa_IN by R29 (left floating, the buck latches on); IO16 is the L76K WAKE_UP
+// (3V3 always on, no switch); IO7 the GPS 1PPS; IO18 LED3. LilyGo's sleep (examples/Factory/Factory.ino 334-353)
+// holds IO40, IO16 and IO7 low; its sleep current is 0.44 mA at 7.0 V. LORA_CS goes low too: the radio is unpowered.
+// The fan (IO41, R19 10k to GND, supplied from LoRa_IN) is off with the buck. The SX1262, LR1121 and LR2021 modules
+// upstream probes (a10c96f79) share LORA_CS 15 and the power enable IO40 (LR11X0_POWER_EN, LR2021_POWER_EN below).
+#define KOLDNET_SLEEP_HOLD_LOW_PINS SX126X_POWER_EN, LORA_CS, GPS_WAKEUP_PIN, PIN_GPS_PPS, LED_POWER
+// LilyGo's init drives IO16 high (LoRaBoards.cpp 756-758); after a held sleep it would stay in standby otherwise.
+#define KOLDNET_GPS_WAKE_PIN GPS_WAKEUP_PIN
+
 // Buttons
 #define BUTTON_PIN 0      // BUTTON 1
 #define ALT_BUTTON_PIN 17 // BUTTON 2

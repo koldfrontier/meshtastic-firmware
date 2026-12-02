@@ -27,6 +27,11 @@ extern XPowersLibInterface *PMU;
 // Perform power on init that we do on each wake from deep sleep
 void initDeepSleep();
 
+/// koldnet TASK-20261202-01: the low-battery deep sleep (finite timer on ESP32 boards without a PMU)
+void koldnetLowBattSleep();
+/// koldnet: right after power->setup(): on a timer wake from the low-battery sleep, back to sleep if still low
+void koldnetLowBattBootCheck();
+
 void setCPUFast(bool on);
 
 /** return true if sleep is allowed right now

@@ -119,7 +119,7 @@ static void sdsEnter()
 static void lowBattSDSEnter()
 {
     LOG_POWERFSM("State: Lower batt SDS");
-    doDeepSleep(Default::getConfiguredOrDefaultMs(config.power.sds_secs), false, true);
+    koldnetLowBattSleep(); // koldnet TASK-20261202-01: a timer wake instead of sds_secs ("forever" by default)
 }
 extern Power *power;
 

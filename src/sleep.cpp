@@ -18,6 +18,8 @@
 #include "modules/StatusLEDModule.h"
 #include "sleep.h"
 #include "target_specific.h"
+#include "mesh/koldnet/kpower/KLowBatt.h"
+#include "Power.h"
 
 #ifdef ARCH_ESP32
 #include "esp_pm.h"
@@ -68,6 +70,120 @@ Observable<esp_sleep_wakeup_cause_t> notifyLightSleepEnd;
 
 // deep sleep support
 RTC_DATA_ATTR int bootCount = 0;
+
+// ---- koldnet TASK-20261202-01: the low-battery sleep wakes on a timer; loads held off in deep sleep ----
+// Stock sleeps "forever" (sds_secs) on low battery. Here it sleeps KOLDNET_LOWBATT_WAKE_S (0: the KLowBatt default),
+// and on the timer wake koldnetLowBattBootCheck() reads the pack before the radio, GPS or screen start: still low,
+// straight back to sleep; recovered (KLowBatt resume level), a normal boot. Boards with a PMU keep the stock
+// behaviour (their forever sleep is PMU->shutdown(), which a finite timer would skip).
+#if defined(ARCH_ESP32) && !defined(HAS_PMU)
+#ifndef KOLDNET_LOWBATT_TIMER
+#define KOLDNET_LOWBATT_TIMER 1
+#endif
+#endif
+#ifndef KOLDNET_LOWBATT_TIMER
+#define KOLDNET_LOWBATT_TIMER 0
+#endif
+#ifndef KOLDNET_LOWBATT_WAKE_S
+#define KOLDNET_LOWBATT_WAKE_S 0
+#endif
+
+#if KOLDNET_LOWBATT_TIMER
+RTC_DATA_ATTR static uint32_t koldnetLowBattMagic = 0;
+RTC_DATA_ATTR static uint32_t koldnetLowBattSleeps = 0;
+#endif
+__attribute__((unused)) static bool koldnetLowBattSleeping = false; // this deep sleep is the low-battery one (no LoRa wake, loads off)
+
+#if defined(ARCH_ESP32) && defined(KOLDNET_SLEEP_HOLD_LOW_PINS)
+static const uint8_t koldnetHoldLowPins[] = {KOLDNET_SLEEP_HOLD_LOW_PINS};
+#endif
+
+/** Drive the variant's sleep-off pins low; with hold, latch them through deep sleep. Returns true when the variant
+ * has such pins (the radio is then unpowered in deep sleep: see doDeepSleep's LORA_CS). */
+__attribute__((unused)) static bool koldnetLoadsLow(bool hold)
+{
+#if defined(ARCH_ESP32) && defined(KOLDNET_SLEEP_HOLD_LOW_PINS)
+    for (uint8_t p : koldnetHoldLowPins) {
+        gpio_hold_dis((gpio_num_t)p);
+        pinMode(p, OUTPUT);
+        digitalWrite(p, LOW);
+        if (hold)
+            gpio_hold_en((gpio_num_t)p);
+    }
+    if (hold)
+        gpio_deep_sleep_hold_en();
+    return true;
+#else
+    (void)hold;
+    return false;
+#endif
+}
+
+/** After a held deep sleep, or the low-battery check: the pins back to their reset state, the GPS awake. */
+static void koldnetLoadsRelease()
+{
+#if defined(ARCH_ESP32) && defined(KOLDNET_SLEEP_HOLD_LOW_PINS)
+    for (uint8_t p : koldnetHoldLowPins)
+        pinMode(p, INPUT);
+#endif
+#if defined(ARCH_ESP32) && defined(KOLDNET_GPS_WAKE_PIN)
+    pinMode(KOLDNET_GPS_WAKE_PIN, OUTPUT);
+    digitalWrite(KOLDNET_GPS_WAKE_PIN, HIGH);
+#endif
+}
+
+void koldnetLowBattSleep()
+{
+#if KOLDNET_LOWBATT_TIMER
+    koldnetLowBattMagic = kpower::LOWBATT_MAGIC;
+    koldnetLowBattSleeps++;
+    koldnetLowBattSleeping = true;
+    uint32_t ms = kpower::lowBattSleepMs(KOLDNET_LOWBATT_WAKE_S);
+    LOG_INFO("koldnet low battery: deep sleep %u s (low sleep %u)", ms / 1000, koldnetLowBattSleeps);
+    doDeepSleep(ms, false, true);
+#else
+    doDeepSleep(Default::getConfiguredOrDefaultMs(config.power.sds_secs), false, true);
+#endif
+}
+
+void koldnetLowBattBootCheck()
+{
+#if KOLDNET_LOWBATT_TIMER
+    const bool flagged = koldnetLowBattMagic == kpower::LOWBATT_MAGIC;
+    const bool timerWake = wakeCause == ESP_SLEEP_WAKEUP_TIMER;
+    if (!flagged || !timerWake) {
+        if (flagged)
+            LOG_INFO("koldnet low battery: woken by cause %d, not the timer: normal boot", wakeCause);
+        koldnetLowBattMagic = 0;
+        koldnetLowBattSleeps = 0;
+        koldnetLoadsRelease();
+        return;
+    }
+    bool ext = false;
+    int32_t mv = power ? power->koldnetRawBattMv(&ext) : -1;
+    kpower::LowBattBands bands;
+#ifdef KOLDNET_LOWBATT_RESUME_MV
+    bands.resumeMv = KOLDNET_LOWBATT_RESUME_MV;
+#else
+    bands.resumeMv = kpower::lowBattResumeMv(power ? power->OCV[NUM_OCV_POINTS - 1] * NUM_CELLS : 0);
+#endif
+    kpower::WakeDecision d = kpower::lowBattWake(true, true, ext, mv, bands);
+    LOG_INFO("koldnet low battery: timer wake %u, %d mV, ext %d, resume %u mV: why %u, %s", koldnetLowBattSleeps, mv, ext,
+             bands.resumeMv, d.why, d.verdict == kpower::WAKE_SLEEP_AGAIN ? "sleep again" : "boot");
+    if (d.verdict == kpower::WAKE_SLEEP_AGAIN) {
+        koldnetLowBattSleeps++;
+        koldnetLowBattSleeping = true;
+        koldnetLoadsLow(true);
+        console->flush();
+        cpuDeepSleep(kpower::lowBattSleepMs(KOLDNET_LOWBATT_WAKE_S));
+    }
+    koldnetLowBattMagic = 0;
+    koldnetLowBattSleeps = 0;
+    koldnetLoadsRelease();
+#else
+    koldnetLoadsRelease();
+#endif
+}
 
 // -----------------------------------------------------------------------------
 // Application
@@ -201,6 +317,12 @@ void initDeepSleep()
     }
 #endif
 
+#if KOLDNET_LOWBATT_TIMER
+    // koldnet: a timer wake from the low-battery sleep keeps the loads off until koldnetLowBattBootCheck() decides
+    if (wakeCause == ESP_SLEEP_WAKEUP_TIMER && koldnetLowBattMagic == kpower::LOWBATT_MAGIC)
+        koldnetLoadsLow(false);
+#endif
+
 #endif
 }
 
@@ -267,7 +389,9 @@ void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveN
     }
 
 #ifdef ARCH_ESP32
-    if (!shouldLoraWake(msecToWake))
+    // koldnet: the low-battery sleep never listens for LoRa (its loads, the radio included, go off)
+    const bool loraWake = shouldLoraWake(msecToWake) && !koldnetLowBattSleeping;
+    if (!loraWake)
         notifyDeepSleep.notifyObservers(NULL);
 #else
     notifyDeepSleep.notifyObservers(NULL);
@@ -333,7 +457,11 @@ void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveN
 #endif
 
 #ifdef ARCH_ESP32
-    if (shouldLoraWake(msecToWake)) {
+    // koldnet TASK-20261202-01: a variant that names its sleep loads (KOLDNET_SLEEP_HOLD_LOW_PINS) has them driven low
+    // and held through deep sleep, unless the radio must listen. On the T-Beam 1W an unheld IO40 lets the radio buck's
+    // EN latch on through R29, and IO16 low is the L76K's standby (LilyGo's own sleep, 0.44 mA at 7 V).
+    const bool loadsHeld = !loraWake && koldnetLoadsLow(true);
+    if (loraWake) {
         enableLoraInterrupt();
     }
 #ifdef BUTTON_PIN
@@ -357,7 +485,8 @@ void doDeepSleep(uint32_t msecToWake, bool skipPreflight = false, bool skipSaveN
 #elif defined(ELECROW_PANEL)
     // Elecrow panels do not use LORA_CS, do nothing
 #else
-    if (GPIO_IS_VALID_OUTPUT_GPIO(LORA_CS)) {
+    // koldnet: not into an unpowered radio (it would feed it through NSS); the held list drives CS low instead
+    if (!loadsHeld && GPIO_IS_VALID_OUTPUT_GPIO(LORA_CS)) {
         // LoRa CS (RADIO_NSS) needs to stay HIGH, even during deep sleep
         pinMode(LORA_CS, OUTPUT);
         digitalWrite(LORA_CS, HIGH);

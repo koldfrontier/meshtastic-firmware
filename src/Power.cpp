@@ -528,6 +528,27 @@ class AnalogBatteryLevel : public HasBatteryLevel
         return 0;
     }
 
+    /**
+     * koldnet TASK-20261202-01: one reading without the start-up floor. The first getBattVoltage() returns at
+     * least the OCV minimum (last_read_value starts there), so a board on USB with no pack would read 6000 mV on
+     * the T-Beam 1W. The low-battery wake check needs the real value; the stock filter is left as its own first
+     * read would have left it.
+     */
+    int32_t koldnetUnfilteredMv()
+    {
+#ifdef BATTERY_PIN
+        const float floor = last_read_value;
+        last_read_value = 0;
+        initial_read_done = false;
+        const uint16_t v = getBattVoltage();
+        if (last_read_value < floor)
+            last_read_value = floor;
+        return v;
+#else
+        return -1;
+#endif
+    }
+
 #if defined(ARCH_ESP32) && !defined(HAS_PMU) && defined(BATTERY_PIN)
     /**
      * ESP32 specific function for getting calibrated ADC reads
@@ -899,6 +920,17 @@ bool Power::ads1115Init()
     return false;
 }
 #endif // HAS_ADS1115
+
+int32_t Power::koldnetRawBattMv(bool *extPower)
+{
+    *extPower = false;
+    if (!batteryLevel)
+        return -1;
+    int32_t mv =
+        (batteryLevel == &analogLevel) ? analogLevel.koldnetUnfilteredMv() : (int32_t)batteryLevel->getBattVoltage();
+    *extPower = batteryLevel->isVbusIn();
+    return mv;
+}
 
 Power::Power() : OSThread("Power")
 {

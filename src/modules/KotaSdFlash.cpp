@@ -132,7 +132,7 @@ bool KotaSdFlash::begin(uint32_t size)
     want = size;
     got = 0;
     mbedtls_sha256_init(&sha);
-    mbedtls_sha256_starts_ret(&sha, 0);
+    mbedtls_sha256_starts(&sha, 0);
     LOG_INFO("KOTA: staging %u bytes on the SD card, free heap %u", (unsigned)size, (unsigned)ESP.getFreeHeap());
     return true;
 }
@@ -141,7 +141,7 @@ bool KotaSdFlash::write(const uint8_t *d, size_t n)
 {
     if (!f || f.write(d, n) != n)
         return false;
-    mbedtls_sha256_update_ret(&sha, d, n);
+    mbedtls_sha256_update(&sha, d, n);
     got += n;
     return true;
 }
@@ -168,7 +168,7 @@ bool KotaSdFlash::finishFailed(uint8_t step)
 
 bool KotaSdFlash::end()
 {
-    mbedtls_sha256_finish_ret(&sha, written);
+    mbedtls_sha256_finish(&sha, written);
     mbedtls_sha256_free(&sha);
     f.close();
     if (got != want)
@@ -184,7 +184,7 @@ bool KotaSdFlash::end()
     static uint8_t buf[1024];
     mbedtls_sha256_context c;
     mbedtls_sha256_init(&c);
-    mbedtls_sha256_starts_ret(&c, 0);
+    mbedtls_sha256_starts(&c, 0);
     uint8_t step = 0;
     for (uint32_t left = want; left && !step;) {
         size_t n = left < sizeof buf ? left : sizeof buf;
@@ -194,11 +194,11 @@ bool KotaSdFlash::end()
         else if (left == want && !(buf[0] == 0xE9 && buf[12] == 0 && buf[13] == 0))
             step = 0xC5;
         else
-            mbedtls_sha256_update_ret(&c, buf, n);
+            mbedtls_sha256_update(&c, buf, n);
         left -= n;
     }
     uint8_t back[kota::HASH];
-    mbedtls_sha256_finish_ret(&c, back);
+    mbedtls_sha256_finish(&c, back);
     mbedtls_sha256_free(&c);
     in.close();
     if (!step && memcmp(back, written, sizeof back) != 0)
@@ -238,7 +238,7 @@ bool KotaSdFlash::setBoot()
         r = kota::LoaderRec();
     r.phase = kota::LoaderPhase::IDLE; // this app runs, so app0 is good
     r.haveWant = 1;
-    mbedtls_sha256_ret(man, len, r.want, 0);
+    mbedtls_sha256(man, len, r.want, 0);
     r.result = kota::LoaderResult::NONE;
     r.detail = 0;
     if (!storeRec(r))

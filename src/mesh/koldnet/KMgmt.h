@@ -22,12 +22,20 @@ constexpr size_t MAX_MSG = 200; // SPEC-0005 #size
 // Message types (SPEC-0005 #interfaces)
 constexpr uint8_t T_GET = 0x01, T_REPLY = 0x02, T_SET = 0x03, T_ACTION = 0x04, T_RESULT = 0x05, T_ANNOUNCE = 0x06,
                   T_EVENT = 0x07;
+// Amendment 3 (survey): a probe the target echoes with what it measured; own limit, not the GET budget.
+constexpr uint8_t T_PROBE = 0x08, T_ECHO = 0x09;
 
 // Control tags
 constexpr uint8_t TAG_TIME = 0x01, TAG_MONO = 0x02, TAG_SECTIONS = 0x03, TAG_PAGE = 0x04, TAG_PAGES = 0x05,
                   TAG_SNAPSHOT = 0x06, TAG_RESULT = 0x07, TAG_RETRY_S = 0x08, TAG_TEXT = 0x09, TAG_ACTION = 0x0A,
                   TAG_ARG = 0x0B, TAG_SETTING = 0x0C, TAG_CFG = 0x0D, TAG_EVENT = 0x0E, TAG_APPLIED = 0x0F,
                   TAG_WAKE = 0x10;
+constexpr uint8_t TAG_PROBE = 0x11, TAG_PAD = 0x12, TAG_RX = 0x13, TAG_NODE = 0x14;
+constexpr size_t PROBE_LEN = 7;       // run u16, sent_ms u32, flags u8 (appended fields are copied back too)
+constexpr size_t PAD_MAX_PROBE = 184;  // 5 + 9 + 2 + 184 = 200
+constexpr size_t PAD_MAX_ECHO = 150;   // 5 + 9 + 10 + 22 + 2 + 150 = 198
+constexpr uint8_t PROBE_ECHO_PAD = 0x01;
+constexpr uint8_t RX_PKI = 0x01, RX_KROUTE = 0x02, RX_MQTT = 0x04;
 constexpr uint8_t SECTION_FIRST = 0x20, SECTION_LAST = 0x3F;
 constexpr size_t MAX_TEXT = 48;
 
@@ -270,6 +278,25 @@ struct Inbound {
     size_t senderKeyLen = 0;
     const Key *admin = nullptr; // ADMIN_KEYS entries
     uint32_t nowMs = 0;
+    // What the radio saw (amendment 3 `rx`); the last hop into this node.
+    int16_t rssi = 0;
+    int16_t snrX4 = 0;
+    uint8_t hopStart = 0, hopLimit = 0, relay = 0;
+    bool viaKroute = false, viaMqtt = false;
+};
+
+/** This node's own figures for the ECHO `node` tag (amendment 3). */
+struct NodeStats {
+    uint32_t uptimeS = 0;
+    uint16_t batteryMv = 0;
+    uint16_t chUtilPm = 0, airTxPm = 0;
+};
+typedef void (*StatsFn)(NodeStats *s, void *ctx);
+
+struct SurveyCounters {
+    uint32_t echoes = 0;  // ECHOs sent since boot
+    uint32_t probes = 0;  // PROBEs addressed to this node since boot, limited ones included
+    uint16_t limited = 0; // PROBEs not echoed because of the probe limit (saturates)
 };
 
 struct Outbound {
@@ -290,6 +317,10 @@ class Dispatcher
     Registry registry;
     RateLimiter limiter;
     Counters counters;
+    RateLimiter probeLimiter{20, 3}; // amendment 3 #survey-budget: 20 a minute, 3 in any 10 s, then silent
+    SurveyCounters survey;
+    StatsFn stats = nullptr;
+    void *statsCtx = nullptr;
     /** One request in, at most one reply out (REPLY or RESULT, to the requester). */
     void handle(const Inbound &in, Outbound &out);
 
@@ -297,6 +328,7 @@ class Dispatcher
     void get(const Header &h, const Inbound &in, Outbound &out);
     void set(const Header &h, const Inbound &in, Outbound &out);
     void action(const Header &h, const Inbound &in, Outbound &out);
+    void probe(const Header &h, const Inbound &in, Outbound &out);
 };
 
 /** A RESULT with just a code (and retry_s when nonzero). */

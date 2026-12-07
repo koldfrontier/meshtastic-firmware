@@ -440,9 +440,13 @@ void Dispatcher::handle(const Inbound &in, Outbound &out)
         counters.malformed++;
         return;
     }
+    if (h.type == T_PROBE) {
+        probe(h, in, out);
+        return;
+    }
     bool request = h.type == T_GET || h.type == T_SET || h.type == T_ACTION;
     if (!request) {
-        if (h.type >= T_REPLY && h.type <= T_EVENT)
+        if ((h.type >= T_REPLY && h.type <= T_EVENT) || h.type == T_ECHO)
             counters.ignored++; // another node's reply, announce or event
         else
             counters.malformed++; // unknown type: dropped (SPEC-0001 #format)
@@ -646,4 +650,85 @@ void Dispatcher::action(const Header &h, const Inbound &in, Outbound &out)
     out.send = out.len > 0;
 }
 
+// Amendment 3 (#survey): one ECHO for each PROBE addressed to this node, within the probe limit; silent otherwise.
+void Dispatcher::probe(const Header &h, const Inbound &in, Outbound &out)
+{
+    if (!in.toUs) {
+        counters.ignored++; // never echo a broadcast
+        return;
+    }
+    survey.probes++;
+    uint16_t retryS = 0;
+    if (probeLimiter.check(in.nowMs, &retryS) != RateLimiter::ALLOW) {
+        if (survey.limited < 0xFFFF)
+            survey.limited++;
+        return;
+    }
+    if (h.version != VERSION) {
+        reply(out, h.requestId, RES_UNSUPPORTED_VERSION);
+        return;
+    }
+    if (!TlvReader::wellFormed(in.payload, in.len)) {
+        counters.malformed++;
+        return;
+    }
+    Tlv probeTag, padTag;
+    bool haveProbe = false, havePad = false;
+    TlvReader r(in.payload, in.len);
+    Tlv t;
+    while (r.next(&t)) {
+        if (t.tag == TAG_PROBE && !haveProbe) {
+            probeTag = t;
+            haveProbe = true;
+        } else if (t.tag == TAG_PAD && !havePad) {
+            padTag = t;
+            havePad = true;
+        }
+    }
+    if (!haveProbe || probeTag.len < PROBE_LEN || (havePad && padTag.len > PAD_MAX_PROBE)) {
+        counters.malformed++;
+        return;
+    }
+    // Never mind the GET-sized copy: the probe tag is at most 255 bytes, and the writer caps the whole at MAX_MSG.
+    size_t probeLen = probeTag.len > 32 ? 32 : probeTag.len;
+    uint8_t flags = probeTag.v[6];
+
+    NodeStats st;
+    if (stats)
+        stats(&st, statsCtx);
+    uint8_t rxFlags = (in.pkiEncrypted ? RX_PKI : 0) | (in.viaKroute ? RX_KROUTE : 0) | (in.viaMqtt ? RX_MQTT : 0);
+
+    Writer w(out.buf, sizeof(out.buf));
+    w.header(T_ECHO, h.requestId);
+    w.tlv(TAG_PROBE, probeTag.v, probeLen);
+    w.open(TAG_RX);
+    w.put16((uint16_t)in.rssi);
+    w.put16((uint16_t)in.snrX4);
+    w.put8(in.hopStart);
+    w.put8(in.hopLimit);
+    w.put8(in.relay);
+    w.put8(rxFlags);
+    w.close();
+    w.open(TAG_NODE);
+    w.put32(st.uptimeS);
+    w.put32(survey.echoes + 1); // this echo counted
+    w.put32(survey.probes);
+    w.put16(survey.limited);
+    w.put16(st.batteryMv);
+    w.put16(st.chUtilPm);
+    w.put16(st.airTxPm);
+    w.close();
+    if ((flags & PROBE_ECHO_PAD) && havePad && padTag.len) {
+        size_t n = padTag.len > PAD_MAX_ECHO ? PAD_MAX_ECHO : padTag.len;
+        if (n + 2 > w.room())
+            n = w.room() >= 2 ? w.room() - 2 : 0;
+        if (n)
+            w.tlv(TAG_PAD, padTag.v, n);
+    }
+    if (!w.ok())
+        return;
+    survey.echoes++;
+    out.len = w.size();
+    out.send = true;
+}
 } // namespace kmgmt

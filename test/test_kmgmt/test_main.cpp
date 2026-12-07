@@ -403,6 +403,132 @@ static void test_tlv_reader_and_writer_strings()
     TEST_ASSERT_FALSE(r.bad());
 }
 
+// ---- amendment 3: survey probe and echo ----
+// Golden vectors (tests/fixtures/kmgmt_vectors.json): run 0x0102, seq 5, sent_ms 0x11223344.
+static const uint8_t V_PROBE[] = {0x4b, 0x01, 0x08, 0x05, 0x00, 0x11, 0x07, 0x02, 0x01, 0x44, 0x33, 0x22, 0x11, 0x00};
+static const uint8_t V_ECHO[] = {0x4b, 0x01, 0x09, 0x05, 0x00, 0x11, 0x07, 0x02, 0x01, 0x44, 0x33, 0x22, 0x11, 0x00,
+                                 0x13, 0x08, 0xc5, 0xff, 0x30, 0x00, 0x03, 0x03, 0x00, 0x00, 0x14, 0x14, 0xc8, 0x00,
+                                 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x10,
+                                 0x7b, 0x00, 0x09, 0x00};
+
+static void fixedStats(NodeStats *s, void *)
+{
+    s->uptimeS = 200;
+    s->batteryMv = 4100;
+    s->chUtilPm = 123;
+    s->airTxPm = 9;
+}
+
+static Inbound probeIn(const uint8_t *msg, size_t len, uint32_t now = 1000)
+{
+    Inbound in = inbound(msg, len, now);
+    in.rssi = -59;
+    in.snrX4 = 48; // 12 dB
+    in.hopStart = 3;
+    in.hopLimit = 3;
+    return in;
+}
+
+static void test_probe_is_echoed_with_rx_and_node_figures()
+{
+    Dispatcher d;
+    d.stats = fixedStats;
+    Outbound out;
+    d.handle(probeIn(V_PROBE, sizeof(V_PROBE)), out);
+    ASSERT_BYTES(V_ECHO, out);
+    TEST_ASSERT_EQUAL(46, out.len);
+    TEST_ASSERT_EQUAL(1, d.survey.echoes);
+    TEST_ASSERT_EQUAL(1, d.survey.probes);
+}
+
+static void test_probes_do_not_use_the_get_budget_and_have_their_own_limit()
+{
+    Dispatcher d;
+    Outbound out;
+    int echoes = 0;
+    for (int i = 0; i < 5; i++) { // 5 at once: 3 echoed, then silent and counted
+        d.handle(probeIn(V_PROBE, sizeof(V_PROBE), 1000), out);
+        echoes += out.send ? 1 : 0;
+    }
+    TEST_ASSERT_EQUAL(3, echoes);
+    TEST_ASSERT_EQUAL(2, d.survey.limited);
+    TEST_ASSERT_EQUAL(5, d.survey.probes);
+    d.handle(inbound(V_GET, sizeof(V_GET), 1000), out); // the GET budget is untouched
+    TEST_ASSERT_EQUAL_HEX8(T_REPLY, out.buf[2]);
+    echoes = 0; // 20 a minute when spaced past the burst window: probes every 4 s for 120 s
+    Dispatcher e;
+    for (int i = 0; i < 30; i++) {
+        e.handle(probeIn(V_PROBE, sizeof(V_PROBE), 100000 + i * 4000), out);
+        echoes += out.send ? 1 : 0;
+    }
+    TEST_ASSERT_TRUE(echoes >= 28 && echoes <= 30); // 4 s spacing is under 20/min: nothing is limited
+    TEST_ASSERT_EQUAL(0, e.survey.limited);
+}
+
+static void test_pad_is_echoed_when_asked_and_cut_to_150()
+{
+    Dispatcher d;
+    static uint8_t msg[MAX_MSG];
+    Writer w(msg, sizeof(msg));
+    w.header(T_PROBE, 7);
+    const uint8_t p[7] = {0x02, 0x01, 0, 0, 0, 0, PROBE_ECHO_PAD};
+    w.tlv(TAG_PROBE, p, sizeof(p));
+    static uint8_t pad[PAD_MAX_PROBE];
+    memset(pad, 0xA5, sizeof(pad));
+    TEST_ASSERT_TRUE(w.tlv(TAG_PAD, pad, sizeof(pad)));
+    TEST_ASSERT_EQUAL(200, w.size());
+    Outbound out;
+    d.handle(probeIn(msg, w.size()), out);
+    TEST_ASSERT_TRUE(out.send);
+    TEST_ASSERT_EQUAL(46 + 2 + PAD_MAX_ECHO, out.len);
+    TEST_ASSERT_EQUAL_HEX8(TAG_PAD, out.buf[46]);
+    TEST_ASSERT_EQUAL(PAD_MAX_ECHO, out.buf[47]);
+    TEST_ASSERT_EQUAL_HEX8(0xA5, out.buf[47 + PAD_MAX_ECHO]);
+    // the same probe without the flag: no pad back
+    msg[5 + 2 + 6] = 0;
+    d.handle(probeIn(msg, w.size(), 20000), out);
+    TEST_ASSERT_EQUAL(46, out.len);
+}
+
+static void test_rx_flags_and_relay_are_reported()
+{
+    Dispatcher d;
+    Inbound in = probeIn(V_PROBE, sizeof(V_PROBE));
+    in.viaKroute = true;
+    in.viaMqtt = true;
+    in.pkiEncrypted = true;
+    in.relay = 0xfc;
+    in.hopLimit = 2;
+    Outbound out;
+    d.handle(in, out);
+    TEST_ASSERT_TRUE(out.send);
+    TEST_ASSERT_EQUAL_HEX8(TAG_RX, out.buf[14]);
+    TEST_ASSERT_EQUAL(2, out.buf[16 + 5]);                              // hop_limit
+    TEST_ASSERT_EQUAL_HEX8(0xfc, out.buf[16 + 6]);                      // relay
+    TEST_ASSERT_EQUAL_HEX8(RX_PKI | RX_KROUTE | RX_MQTT, out.buf[16 + 7]); // flags
+}
+
+static void test_bad_probes_and_broadcasts_get_nothing()
+{
+    Dispatcher d;
+    Outbound out;
+    const uint8_t noTag[] = {0x4b, 0x01, 0x08, 0x01, 0x00};
+    d.handle(probeIn(noTag, sizeof(noTag)), out);
+    TEST_ASSERT_FALSE(out.send);
+    const uint8_t shortTag[] = {0x4b, 0x01, 0x08, 0x02, 0x00, 0x11, 0x03, 0x01, 0x02, 0x03};
+    d.handle(probeIn(shortTag, sizeof(shortTag), 20000), out);
+    TEST_ASSERT_FALSE(out.send);
+    TEST_ASSERT_EQUAL(2, d.counters.malformed);
+    Inbound b = probeIn(V_PROBE, sizeof(V_PROBE), 40000);
+    b.toUs = false;
+    d.handle(b, out);
+    TEST_ASSERT_FALSE(out.send);
+    d.handle(probeIn(V_ECHO, sizeof(V_ECHO), 60000), out); // another node's echo
+    TEST_ASSERT_FALSE(out.send);
+    TEST_ASSERT_EQUAL(2, d.counters.ignored);
+    TEST_ASSERT_EQUAL(0, d.survey.echoes);
+}
+
 void setup()
 {
     initializeTestEnvironment();
@@ -424,6 +550,11 @@ void setup()
     RUN_TEST(test_overlay_saves_the_saved_value_and_keeps_the_live_one);
     RUN_TEST(test_overlay_several_fields_nesting_and_limits);
     RUN_TEST(test_tlv_reader_and_writer_strings);
+    RUN_TEST(test_probe_is_echoed_with_rx_and_node_figures);
+    RUN_TEST(test_probes_do_not_use_the_get_budget_and_have_their_own_limit);
+    RUN_TEST(test_pad_is_echoed_when_asked_and_cut_to_150);
+    RUN_TEST(test_rx_flags_and_relay_are_reported);
+    RUN_TEST(test_bad_probes_and_broadcasts_get_nothing);
     exit(UNITY_END());
 }
 

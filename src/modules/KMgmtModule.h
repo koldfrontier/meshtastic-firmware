@@ -12,9 +12,14 @@ class KMgmtModule : public SinglePortModule
   public:
     KMgmtModule();
     kmgmt::Dispatcher dispatcher;
+    /** A port-334 message that arrived inside KROUTE (SPEC-0005 amendment 3): handled as if received directly. */
+    void handleInner(const meshtastic_MeshPacket &inner);
 
   protected:
     ProcessMessage handleReceived(const meshtastic_MeshPacket &mp) override;
+
+  private:
+    ProcessMessage handlePacket(const meshtastic_MeshPacket &mp, bool viaKroute);
 };
 
 extern KMgmtModule *kmgmtModule;

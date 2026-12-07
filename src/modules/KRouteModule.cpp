@@ -4,6 +4,9 @@
 #if !MESHTASTIC_EXCLUDE_KROUTE
 
 #include "MeshService.h"
+#if !MESHTASTIC_EXCLUDE_KMGMT
+#include "modules/KMgmtModule.h"
+#endif
 #include "NodeDB.h"
 #include "Router.h"
 #include "configuration.h"
@@ -59,6 +62,11 @@ void KRouteModule::deliverInner(const meshtastic_MeshPacket &mp, const kroute::R
     inner->decoded.payload.size = r.innerLen;
     inner->want_ack = false;
     service->handleFromRadio(inner);
+#if !MESHTASTIC_EXCLUDE_KMGMT
+    // SPEC-0005 amendment 3: a survey PROBE (or any port-334 request) sent along a route is answered here too.
+    if (r.innerPort == kmgmt::PORT && kmgmtModule)
+        kmgmtModule->handleInner(*inner);
+#endif
     packetPool.release(inner);
 }
 
